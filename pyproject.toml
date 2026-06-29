@@ -1,0 +1,11 @@
+[project]
+name = "iphone-mirroring-safe-launcher"
+version = "0.1.0"
+description = "Technical safety experiment for temporary, reversible iPhone Mirroring eligibility testing."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+authors = [{ name = "waqvirk" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
