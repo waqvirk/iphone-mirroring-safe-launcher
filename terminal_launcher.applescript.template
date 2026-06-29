@@ -1,0 +1,16 @@
+on run
+    set projectPath to "__PROJECT_PATH__"
+    set toolPath to projectPath & "/eligibility_tool.py"
+    set appPath to "/System/Applications/iPhone Mirroring.app"
+    set launchCommand to "cd " & quoted form of projectPath & " && sudo /usr/bin/python3 " & quoted form of toolPath & " launch --yes"
+
+    try
+        do shell script "/usr/bin/pgrep -x " & quoted form of "iPhone Mirroring" & " >/dev/null"
+        do shell script "/usr/bin/open " & quoted form of appPath
+    on error
+        tell application "Terminal"
+            activate
+            do script launchCommand
+        end tell
+    end try
+end run
