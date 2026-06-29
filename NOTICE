@@ -1,0 +1,13 @@
+iPhone Mirroring Safe Launcher
+Copyright 2026 waqvirk
+
+This project is licensed under the Apache License, Version 2.0.
+
+Attribution and changes:
+
+- This project was informed by the Apache-2.0 licensed
+  Pauli1Go/iphone-mirroring-eu-enabler repository, which identified the
+  macOS eligibility values involved in iPhone Mirroring regional checks.
+- This implementation is a separate, short-lived launcher flow that adds
+  validation, backups, metadata preservation, automatic restoration, and tests.
+- It does not install a persistent loop or LaunchDaemon.
