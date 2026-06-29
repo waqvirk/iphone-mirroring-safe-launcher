@@ -234,6 +234,92 @@ def restore_exact(raw: bytes, source_metadata: dict[str, object]) -> None:
         raise ToolError("Exact restoration validation failed.")
 
 
+class LaunchEnvironment:
+    def app_exists(self) -> bool:
+        return APP.is_dir()
+
+    def console_user(self) -> str:
+        console_user = os.environ.get("SUDO_USER")
+        if not console_user or console_user == "root":
+            console_user = subprocess.run(
+                ["/usr/bin/stat", "-f", "%Su", "/dev/console"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+        if not console_user or console_user in {"root", "loginwindow"}:
+            raise ToolError("Could not identify the logged-in macOS user.")
+        return console_user
+
+    def read_target(self) -> tuple[bytes, dict]:
+        return read_plist(TARGET)
+
+    def target_metadata(self) -> dict[str, object]:
+        return metadata(TARGET)
+
+    def create_backup(self, raw: bytes) -> Path:
+        return create_backup(raw)
+
+    def write_patched(self, plist: dict, source_metadata: dict[str, object]) -> None:
+        atomic_replace(patched_bytes(plist), source_metadata)
+
+    def enable_immutable_lock(self) -> None:
+        os.chflags(TARGET, TARGET.stat().st_flags | IMMUTABLE_FLAG)
+
+    def open_app(self, console_user: str) -> None:
+        subprocess.run(
+            ["/usr/bin/sudo", "-u", console_user, "/usr/bin/open", str(APP)],
+            check=True,
+        )
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def restore(self, raw: bytes, source_metadata: dict[str, object]) -> None:
+        restore_exact(raw, source_metadata)
+
+
+def run_temporary_launch(
+    hold_seconds: float,
+    *,
+    assume_yes: bool,
+    env: LaunchEnvironment | None = None,
+) -> None:
+    if env is None:
+        env = LaunchEnvironment()
+    if not 1.0 <= hold_seconds <= 30.0:
+        raise ToolError("--hold-seconds must be between 1 and 30.")
+    if not env.app_exists():
+        raise ToolError(f"iPhone Mirroring app not found: {APP}")
+    console_user = env.console_user()
+
+    original_raw, plist = env.read_target()
+    before = iron_values(plist)
+    if before == PATCH_VALUES:
+        raise ToolError("Target is already patched; restore the original before launch.")
+    confirm("LAUNCH", assume_yes)
+    source_metadata = env.target_metadata()
+    backup = env.create_backup(original_raw)
+    changed = False
+    try:
+        env.write_patched(plist, source_metadata)
+        changed = True
+        env.enable_immutable_lock()
+        patched_raw, patched_plist = env.read_target()
+        if iron_values(patched_plist) != PATCH_VALUES:
+            raise ToolError("Launch patch validation failed.")
+        print(f"Temporary patch validated: {sha256(patched_raw)}")
+        env.open_app(console_user)
+        env.sleep(hold_seconds)
+    finally:
+        if changed:
+            env.restore(original_raw, source_metadata)
+
+    print(f"Original restored and unlocked: {sha256(original_raw)}")
+    print(f"Safety backup: {backup}")
+    print("iPhone Mirroring can remain open; no system modification remains.")
+
+
 def command_status(_: argparse.Namespace) -> None:
     require_root()
     raw, plist = read_plist(TARGET)
@@ -321,49 +407,7 @@ def command_unlock(args: argparse.Namespace) -> None:
 
 def command_launch(args: argparse.Namespace) -> None:
     require_root()
-    if not 1.0 <= args.hold_seconds <= 30.0:
-        raise ToolError("--hold-seconds must be between 1 and 30.")
-    if not APP.is_dir():
-        raise ToolError(f"iPhone Mirroring app not found: {APP}")
-    console_user = os.environ.get("SUDO_USER")
-    if not console_user or console_user == "root":
-        console_user = subprocess.run(
-            ["/usr/bin/stat", "-f", "%Su", "/dev/console"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-    if not console_user or console_user in {"root", "loginwindow"}:
-        raise ToolError("Could not identify the logged-in macOS user.")
-
-    original_raw, plist = read_plist(TARGET)
-    before = iron_values(plist)
-    if before == PATCH_VALUES:
-        raise ToolError("Target is already patched; restore the original before launch.")
-    confirm("LAUNCH", args.yes)
-    source_metadata = metadata(TARGET)
-    backup = create_backup(original_raw)
-    changed = False
-    try:
-        atomic_replace(patched_bytes(plist), source_metadata)
-        changed = True
-        os.chflags(TARGET, TARGET.stat().st_flags | IMMUTABLE_FLAG)
-        patched_raw, patched_plist = read_plist(TARGET)
-        if iron_values(patched_plist) != PATCH_VALUES:
-            raise ToolError("Launch patch validation failed.")
-        print(f"Temporary patch validated: {sha256(patched_raw)}")
-        subprocess.run(
-            ["/usr/bin/sudo", "-u", console_user, "/usr/bin/open", str(APP)],
-            check=True,
-        )
-        time.sleep(args.hold_seconds)
-    finally:
-        if changed:
-            restore_exact(original_raw, source_metadata)
-
-    print(f"Original restored and unlocked: {sha256(original_raw)}")
-    print(f"Safety backup: {backup}")
-    print("iPhone Mirroring can remain open; no system modification remains.")
+    run_temporary_launch(args.hold_seconds, assume_yes=args.yes)
 
 
 def command_backups(_: argparse.Namespace) -> None:
